@@ -35,13 +35,22 @@
           :schema $ quote StructDef
         'as-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-map (data)
-            if (map? data)
-              decode-map-as data $ Map Dynamic Dynamic
-              raise |Expected_map
+            match
+              try-decode-map-as data $ Map Dynamic Dynamic
+              (:ok checked) checked
+              (:err _) (raise |Expected_map)
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map Dynamic Dynamic
             :generics Input
+          :tests $ [] $ %{} 'TestEntry (:name |legacy-map-boundary)
+            :code $ quote $ do
+              assert=
+                {} (|x 1) (42 false)
+                as-map $ {} (|x 1) (42 false)
+              assert= |Expected_map $ try (as-map false)
+                fn (error) error
+            :tags $ #{} :unit
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-container (reel on-control)
             let
@@ -115,6 +124,7 @@
             Fn reel.typed/Control (-> Unit) (:features :state)
             -> respo.schema/Component
             :features :io :state
+            :open :decode
         'comp-copy $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-copy (text)
             [] (effect-copy text)
@@ -152,8 +162,9 @@
                   as-map expr
                 expr? $ match (get source :type)
                   (:some kind)
-                    and (tag? kind)
-                      = (decode-map-as kind 'Tag) :expr
+                    match (try-decode-map-as kind 'Tag)
+                      (:ok checked) (= checked :expr)
+                      (:err _) false
                   (:none) false
               if expr?
                 Expr :by
@@ -366,7 +377,7 @@
           :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
-            if (nil? build-errors)
+            if (js-nullish? build-errors)
               do (remove-watch! *reel :changes) (clear-cache!)
                 add-watch! *reel :changes $ fn (reel prev) (render-app!)
                 reset! *reel $ typed/refresh updater @*reel schema/store
@@ -446,6 +457,7 @@
           :schema $ quote $ Fn Input
             -> $ Option State
             :generics Input
+            :open :decode
         'decode-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-store (data)
             if
@@ -483,6 +495,7 @@
           :schema $ quote $ Fn Input
             -> $ Option Store
             :generics Input
+            :open :decode
           :tests $ []
             %{} 'TestEntry (:name |serialized-state-roundtrip)
               :code $ quote $ let
