@@ -339,7 +339,7 @@
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println |Running_mode: $ if config/dev? |dev |release
-            if config/dev? $ load-console-formatter!
+            if config/dev? $ calcit.js/load-console-formatter!
             match
               browser/storage-get $ :storage-key config/site
               (:some raw)
