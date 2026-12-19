@@ -10,64 +10,39 @@
   :files $ {}
     'app.comp.container $ %{} 'FileEntry
       :defs $ {}
-        'CodeEntry $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct CodeEntry (:generics Code) (:doc String) (:code Code)
-          :examples $ []
-          :schema $ quote StructDef
-        'CodeNode $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defunion CodeNode app.comp.container/Expr app.comp.container/Leaf
-          :examples $ []
-          :schema $ quote UnionDef
-        'Expr $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct Expr
-            :data $ Map Dynamic app.comp.container/CodeNode
-            :by Dynamic
-            :at Dynamic
-          :examples $ []
-          :schema $ quote StructDef
-        'FileEntry $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct FileEntry (:generics Namespace Definitions) (:ns Namespace) (:defs Definitions)
-          :examples $ []
-          :schema $ quote StructDef
-        'Leaf $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct Leaf (:by Dynamic) (:at Dynamic) (:text Dynamic)
-          :examples $ []
-          :schema $ quote StructDef
         'as-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn as-map (data)
-            match
-              try-decode-map-as data $ Map Dynamic Dynamic
-              (:ok checked) checked
-              (:err _) (raise |Expected_map)
+            match data
+              (:map entries) entries
+              (:record _ entries) entries
+              _ $ raise |Expected_map
           :examples $ []
-          :schema $ quote $ Fn Input
-            -> $ Map Dynamic Dynamic
-            :generics Input
-          :tests $ [] $ %{} 'TestEntry (:name |legacy-map-boundary)
-            :code $ quote $ do
-              assert=
-                {} (|x 1) (42 false)
-                as-map $ {} (|x 1) (42 false)
-              assert= |Expected_map $ try (as-map false)
-                fn (error) error
-            :tags $ #{} :unit
+          :schema $ quote $ Fn types/RawEdn
+            -> $ List types/EdnEntry
+          :tests $ []
+            %{} 'TestEntry (:name |legacy-map-boundary)
+              :code $ quote $ let
+                  entries $ []
+                    types/EdnEntry :key (types/RawEdn :str |x) :val $ types/RawEdn :num 1
+                    types/EdnEntry :key (types/RawEdn :num 42) :val $ types/RawEdn :bool false
+                assert= entries $ as-map $ types/RawEdn :map entries
+              :tags $ #{} :unit
+            %{} 'TestEntry (:expect-trap |Expected_map) (:name |rejects-non-map)
+              :code $ quote $ as-map (types/RawEdn :bool false)
+              :tags $ #{} :unit
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-container (reel on-control)
             let
                 store $ :store reel
                 states $ :states store
-                cursor $ match (get states :cursor)
-                  (:some value)
-                    decode-map-as value $ List respo.schema/CoordKey
-                  (:none) ([])
+                cursor $ extract-cursor states
                 state $ match (get states :data)
                   (:some value)
-                    if (struct? value)
-                      struct-match value (types/State checked checked)
-                        _ other $ raise "|Expected a State struct"
-                      raise "|Expected a State struct"
-                  (:none) (types/State :content | :next-data nil)
-                display-text $ format-cirru-edn $ :next-data state
+                    match (types/state-from-value value)
+                      (:some checked) checked
+                      (:none) (raise "|Expected a State value")
+                  (:none) (types/State :content | :next-data None)
+                display-text $ .unwrap-or (:next-data state) |
               div
                 {} $ :class-name $ str-spaced css/fullscreen css/global css/row
                 textarea $ {}
@@ -76,14 +51,18 @@
                   :class-name $ str-spaced css/expand css/textarea css/font-code!
                   :style $ {} (:white-space :pre) (:font-size 12)
                   :on-input $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
-                      Fn types/Op $ -> Unit
+                    fn-type $ Fn respo.schema/RespoEvent
+                      Fn types/Op (-> Unit) (:features :io :state)
                       -> Unit
-                    d! $ app.types/Op :states cursor $ assoc state :content
-                      decode-map-as (:value e) 'String
+                      :features :io :state
+                    d! $ app.types/Op :states cursor $ assoc state :content (event-value e)
                   :on $ {} $ :paste
                     fn (e d!)
-                      d! $ app.types/Op :states cursor $ assoc state :next-data nil
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn types/Op (-> Unit) (:features :io :state)
+                        -> Unit
+                        :features :io :state
+                      d! $ app.types/Op :states cursor $ assoc state :next-data None
                       d! $ app.types/Op :interact
                 space-x 2
                 div
@@ -91,20 +70,32 @@
                   div ({})
                     button $ {} (:class-name css/button) (:inner-text |Convert_Calcit)
                       :on-click $ fn (e d!)
+                        fn-type $ Fn respo.schema/RespoEvent
+                          Fn types/Op (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :state
                         d! $ app.types/Op :states cursor $ assoc state :next-data
-                          transform-snapshot $ parse-cirru-edn $ :content state
+                          Some $ parse-and-transform (:content state) transform-snapshot
                         d! $ app.types/Op :interact
                     space-x 8
                     button $ {} (:class-name css/button) (:inner-text |Convert_Compact)
                       :on-click $ fn (e d!)
+                        fn-type $ Fn respo.schema/RespoEvent
+                          Fn types/Op (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :state
                         d! $ app.types/Op :states cursor $ assoc state :next-data
-                          transform-compact $ parse-cirru-edn $ :content state
+                          Some $ parse-and-transform (:content state) transform-compact
                         d! $ app.types/Op :interact
                     space-x 8
                     button $ {} (:class-name css/button) (:inner-text |FileEntry)
                       :on-click $ fn (e d!)
+                        fn-type $ Fn respo.schema/RespoEvent
+                          Fn types/Op (-> Unit) (:features :io :state)
+                          -> Unit
+                          :features :io :state
                         d! $ app.types/Op :states cursor $ assoc state :next-data
-                          transform-file-entry $ parse-cirru-edn $ :content state
+                          Some $ parse-and-transform (:content state) transform-file-entry
                         d! $ app.types/Op :interact
                   textarea $ {} (:value display-text)
                     :class-name $ str-spaced css/expand css/textarea css/font-code!
@@ -113,7 +104,7 @@
                     :disabled true
                   comp-copy $ if
                     and (:interacted? store)
-                      non-nil? $ :next-data state
+                      .some? $ :next-data state
                     Some display-text
                     , None
                 if dev?
@@ -121,10 +112,9 @@
                   , None
           :examples $ []
           :schema $ quote $ Fn (reel.typed/State types/Op types/Store)
-            Fn reel.typed/Control (-> Unit) (:features :state)
+            Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
             :features :io :state
-            :open :decode
         'comp-copy $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-copy (text)
             [] (effect-copy text)
@@ -135,166 +125,190 @@
           :code $ quote $ defeffect effect-copy (raw-content) (action el at?)
             let
                 content $ decode-map-as raw-content $ Option String
+                copy-fn! $ js-cast copy! $ Fn String (-> Unit) (:features :io :js-ffi)
               println "|Copy Effect:" action $ .some? content
               when (= action :update)
                 match content
                   (:some text)
-                    do (copy! text)
+                    do (copy-fn! text)
                       println |Copied! $ .len text
                   (:none) &unit
               , &unit
           :examples $ []
           :schema $ quote $ Fn (Option String) (-> respo.schema/Effect) (:features :io :js-ffi)
+        'extract-cursor $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn extract-cursor (states)
+            match (get states :cursor)
+              (:some value)
+                match value
+                  (List items)
+                    let
+                        init $ assert-type ([]) (List respo.schema/CoordKey)
+                      foldl items init $ fn (acc item)
+                        match item
+                          (Tag t) (.append acc t)
+                          (String s) (.append acc s)
+                          (Number n) (.append acc n)
+                          _ acc
+                  _ $ []
+              (:none) ([])
+          :examples $ []
+          :schema $ quote $ Fn respo.schema/States
+            -> $ List respo.schema/CoordKey
         'map-field $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn map-field (source key)
-            match (get source key)
+          :code $ quote $ defn map-field (entries key)
+            match (types/entries-get entries key)
               (:some value) (as-map value)
               (:none) (raise |Expected_map)
           :examples $ []
-          :schema $ quote $ Fn (Map Key Value) Key
-            -> $ Map Dynamic Dynamic
-            :generics Key Value
+          :schema $ quote $ Fn (List types/EdnEntry) types/RawEdn
+            -> $ List types/EdnEntry
+        'parse-and-transform $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn parse-and-transform (text transform)
+            match (types/parse-raw-edn text)
+              (:ok parsed)
+                types/format-raw-edn $ transform parsed
+              (:err msg) (raise msg)
+          :examples $ []
+          :schema $ quote $ Fn String
+            Fn types/RawEdn $ -> types/RawEdn
+            -> String
         'transform-code $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn transform-code (expr)
             let
-                source $ &merge
-                  {} (:by nil) (:at nil) (:text nil)
-                  as-map expr
-                expr? $ match (get source :type)
+                source $ as-map expr
+                by-val $ .unwrap-or
+                  types/entries-get source $ types/RawEdn :tag |by
+                  types/RawEdn :nil
+                at-val $ .unwrap-or
+                  types/entries-get source $ types/RawEdn :tag |at
+                  types/RawEdn :nil
+                text-val $ .unwrap-or
+                  types/entries-get source $ types/RawEdn :tag |text
+                  types/RawEdn :nil
+                expr? $ match
+                  types/entries-get source $ types/RawEdn :tag |type
                   (:some kind)
-                    match (try-decode-map-as kind 'Tag)
-                      (:ok checked) (= checked :expr)
-                      (:err _) false
+                    = kind $ types/RawEdn :tag |expr
                   (:none) false
               if expr?
-                Expr :by
-                  .unwrap $ get source :by
-                  , :at
-                    .unwrap $ get source :at
-                    , :data $ filter-map-kv (map-field source :data)
-                      fn (k v)
-                        hint-fn $ Fn Dynamic Dynamic $ -> (MapEntryDecision Dynamic CodeNode)
-                        MapEntryDecision :keep k $ transform-code v
-                Leaf :by
-                  .unwrap $ get source :by
-                  , :at
-                    .unwrap $ get source :at
-                    , :text $ .unwrap $ get source :text
+                let
+                    data-entries $ map
+                      map-field source $ types/RawEdn :tag |data
+                      fn (entry)
+                        types/EdnEntry :key (:key entry) :val $ transform-code $ :val entry
+                  types/RawEdn :record |Expr $ []
+                    types/EdnEntry :key (types/RawEdn :tag |by) :val by-val
+                    types/EdnEntry :key (types/RawEdn :tag |at) :val at-val
+                    types/EdnEntry :key (types/RawEdn :tag |data) :val $ types/RawEdn :map data-entries
+                types/RawEdn :record |Leaf $ []
+                  types/EdnEntry :key (types/RawEdn :tag |by) :val by-val
+                  types/EdnEntry :key (types/RawEdn :tag |at) :val at-val
+                  types/EdnEntry :key (types/RawEdn :tag |text) :val text-val
           :examples $ []
-          :schema $ quote $ Fn Input (-> CodeNode) (:generics Input)
+          :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
         'transform-compact $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn transform-compact (data)
             let
                 root $ as-map data
-                files $ map-field root :files
-              assoc root :files $ filter-map-kv files $ fn (k file)
-                hint-fn $ Fn Dynamic Dynamic $ ->
-                  MapEntryDecision Dynamic $ Map Dynamic Dynamic
-                let
-                    file-map $ &merge
-                      {} $ :ns nil
-                      as-map file
-                    defs $ map-field file-map :defs
-                    next-defs $ filter-map-kv defs $ fn (def-name code)
-                      hint-fn $ Fn Dynamic Dynamic $ ->
-                        MapEntryDecision Dynamic $ CodeEntry Dynamic
-                      MapEntryDecision :keep def-name $ CodeEntry :doc | :code code
-                  MapEntryDecision :keep k $ assoc
-                    assoc file-map :ns $ CodeEntry :doc | :code $ .unwrap (get file-map :ns)
-                    , :defs next-defs
+                files $ map-field root $ types/RawEdn :tag |files
+                next-files $ map files $ fn (file-entry)
+                  let
+                      file-map $ as-map $ :val file-entry
+                      ns-val $ .unwrap-or
+                        types/entries-get file-map $ types/RawEdn :tag |ns
+                        types/RawEdn :nil
+                      defs $ map-field file-map $ types/RawEdn :tag |defs
+                      next-defs $ map defs $ fn (def-entry)
+                        types/EdnEntry :key (:key def-entry) :val $ types/RawEdn :record |CodeEntry $ []
+                          types/EdnEntry :key (types/RawEdn :tag |doc) :val $ types/RawEdn :str |
+                          types/EdnEntry :key (types/RawEdn :tag |code) :val $ :val def-entry
+                      next-ns $ types/RawEdn :record |CodeEntry $ []
+                        types/EdnEntry :key (types/RawEdn :tag |doc) :val $ types/RawEdn :str |
+                        types/EdnEntry :key (types/RawEdn :tag |code) :val ns-val
+                      with-ns $ types/entries-assoc file-map (types/RawEdn :tag |ns) next-ns
+                      with-defs $ types/entries-assoc with-ns (types/RawEdn :tag |defs) (types/RawEdn :map next-defs)
+                    types/EdnEntry :key (:key file-entry) :val $ types/RawEdn :map with-defs
+              types/RawEdn :map $ types/entries-assoc root (types/RawEdn :tag |files) (types/RawEdn :map next-files)
           :examples $ []
-          :schema $ quote $ Fn Input
-            -> $ Map Dynamic Dynamic
-            :generics Input
+          :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
         'transform-file-entry $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn transform-file-entry (snapshot)
             let
                 root $ as-map snapshot
-                files $ map-field root :files
-              assoc root :files $ filter-map-kv files $ fn (k file)
-                hint-fn $ Fn Dynamic Dynamic $ ->
-                  MapEntryDecision Dynamic $ FileEntry Dynamic Dynamic
-                let
-                    file-map $ &merge
-                      {} (:ns nil) (:defs nil)
-                      as-map file
-                  MapEntryDecision :keep k $ FileEntry :ns
-                    .unwrap $ get file-map :ns
-                    , :defs $ .unwrap (get file-map :defs)
+                files $ map-field root $ types/RawEdn :tag |files
+                next-files $ map files $ fn (file-entry)
+                  let
+                      file-map $ as-map $ :val file-entry
+                      ns-val $ .unwrap-or
+                        types/entries-get file-map $ types/RawEdn :tag |ns
+                        types/RawEdn :nil
+                      defs-val $ .unwrap-or
+                        types/entries-get file-map $ types/RawEdn :tag |defs
+                        types/RawEdn :nil
+                    types/EdnEntry :key (:key file-entry) :val $ types/RawEdn :record |FileEntry $ []
+                      types/EdnEntry :key (types/RawEdn :tag |ns) :val ns-val
+                      types/EdnEntry :key (types/RawEdn :tag |defs) :val defs-val
+              types/RawEdn :map $ types/entries-assoc root (types/RawEdn :tag |files) (types/RawEdn :map next-files)
           :examples $ []
-          :schema $ quote $ Fn Input
-            -> $ Map Dynamic Dynamic
-            :generics Input
+          :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
         'transform-snapshot $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn transform-snapshot (snapshot)
             let
                 root $ as-map snapshot
-                ir $ &merge
-                  {} $ :package nil
-                  map-field root :ir
-                files $ map-field ir :files
-                next-files $ filter-map-kv files $ fn (k file)
-                  hint-fn $ Fn Dynamic Dynamic $ ->
-                    MapEntryDecision Dynamic $ FileEntry (CodeEntry CodeNode)
-                      Map Dynamic $ CodeEntry CodeNode
+                ir $ map-field root $ types/RawEdn :tag |ir
+                pkg-val $ .unwrap-or
+                  types/entries-get ir $ types/RawEdn :tag |package
+                  types/RawEdn :nil
+                files $ map-field ir $ types/RawEdn :tag |files
+                next-files $ map files $ fn (file-entry)
                   let
-                      file-map $ as-map file
-                      defs $ map-field file-map :defs
-                      next-defs $ filter-map-kv defs $ fn (def-name code)
-                        hint-fn $ Fn Dynamic Dynamic $ ->
-                          MapEntryDecision Dynamic $ CodeEntry CodeNode
-                        MapEntryDecision :keep def-name $ CodeEntry :doc | :code $ transform-code code
-                    MapEntryDecision :keep k $ FileEntry :ns
-                      CodeEntry :doc | :code $ transform-code $ map-field file-map :ns
-                      , :defs next-defs
-              assoc
-                assoc (dissoc root :ir) :package $ .unwrap $ get ir :package
-                , :files next-files
+                      file-map $ as-map $ :val file-entry
+                      ns-val $ .unwrap-or
+                        types/entries-get file-map $ types/RawEdn :tag |ns
+                        types/RawEdn :nil
+                      defs $ map-field file-map $ types/RawEdn :tag |defs
+                      next-defs $ map defs $ fn (def-entry)
+                        types/EdnEntry :key (:key def-entry) :val $ types/RawEdn :record |CodeEntry $ []
+                          types/EdnEntry :key (types/RawEdn :tag |doc) :val $ types/RawEdn :str |
+                          types/EdnEntry :key (types/RawEdn :tag |code) :val $ transform-code $ :val def-entry
+                      next-ns $ types/RawEdn :record |CodeEntry $ []
+                        types/EdnEntry :key (types/RawEdn :tag |doc) :val $ types/RawEdn :str |
+                        types/EdnEntry :key (types/RawEdn :tag |code) :val $ transform-code ns-val
+                    types/EdnEntry :key (:key file-entry) :val $ types/RawEdn :record |FileEntry $ []
+                      types/EdnEntry :key (types/RawEdn :tag |ns) :val next-ns
+                      types/EdnEntry :key (types/RawEdn :tag |defs) :val $ types/RawEdn :map next-defs
+                without-ir $ types/entries-dissoc root $ types/RawEdn :tag |ir
+                with-pkg $ types/entries-assoc without-ir (types/RawEdn :tag |package) pkg-val
+                with-files $ types/entries-assoc with-pkg (types/RawEdn :tag |files) (types/RawEdn :map next-files)
+              types/RawEdn :map with-files
           :examples $ []
-          :schema $ quote $ Fn Input
-            -> $ Map Dynamic Dynamic
-            :generics Input
+          :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
           :tests $ [] $ %{} 'TestEntry (:name |preserves-three-legacy-formats)
             :code $ quote $ do
               let
-                  leaf $ {} (:type :leaf) (:text |name)
-                  expected-leaf $ Leaf :by nil :at nil :text |name
-                  expr $ {} (:type :expr)
-                    :data $ {} $ 0 leaf
-                  expected-expr $ Expr :by nil :at nil :data $ {} (0 expected-leaf)
-                  input $ {} (:extra |keep)
-                    :ir $ {} (:package |demo)
-                      :files $ {} $ |demo.main
-                        {} (:ns expr)
-                          :defs $ {} $ |main leaf
-                  expected $ {} (:extra |keep) (:package |demo)
-                    :files $ {} $ |demo.main
-                      FileEntry :ns (CodeEntry :doc | :code expected-expr) :defs $ {} $ |main (CodeEntry :doc | :code expected-leaf)
-                assert= (format-cirru-edn expected)
-                  format-cirru-edn $ transform-snapshot input
+                  input-text "|{} (:extra |keep) (:ir $ {} (:package |demo) (:files $ {} (|demo.main $ {} (:ns $ {} (:type :expr) (:data $ {} (0 $ {} (:type :leaf) (:text |name)))) (:defs $ {} (|main $ {} (:type :leaf) (:text |name))))))"
+                  expected-text "|{} (:extra |keep) (:package |demo) (:files $ {} (|demo.main $ %{} 'FileEntry (:ns $ %{} 'CodeEntry (:doc |) (:code $ %{} 'Expr (:by nil) (:at nil) (:data $ {} (0 $ %{} 'Leaf (:by nil) (:at nil) (:text |name))))) (:defs $ {} (|main $ %{} 'CodeEntry (:doc |) (:code $ %{} 'Leaf (:by nil) (:at nil) (:text |name))))))"
+                assert=
+                  types/format-raw-edn $ .unwrap $ types/parse-raw-edn expected-text
+                  parse-and-transform input-text transform-snapshot
               let
-                  input $ {} $ :files
-                    {} $ |demo.main $ {} (:ns |namespace-data)
-                      :defs $ {}
-                  expected $ {} $ :files
-                    {} $ |demo.main $ FileEntry :ns |namespace-data :defs ({})
-                assert= (format-cirru-edn expected)
-                  format-cirru-edn $ transform-file-entry input
+                  input-text "|{} (:files $ {} (|demo.main $ {} (:ns |namespace-data) (:defs $ {})))"
+                  expected-text "|{} (:files $ {} (|demo.main $ %{} 'FileEntry (:ns |namespace-data) (:defs $ {})))"
+                assert=
+                  types/format-raw-edn $ .unwrap $ types/parse-raw-edn expected-text
+                  parse-and-transform input-text transform-file-entry
               let
-                  input $ {} $ :files
-                    {} $ |demo.main $ {} (:ns |namespace-data) (:extra |keep)
-                      :defs $ {} $ |main |definition-data
-                  expected $ {} $ :files
-                    {} $ |demo.main $ {} (:extra |keep)
-                      :ns $ CodeEntry :doc | :code |namespace-data
-                      :defs $ {} $ |main (CodeEntry :doc | :code |definition-data)
-                assert= (format-cirru-edn expected)
-                  format-cirru-edn $ transform-compact input
+                  input-text "|{} (:files $ {} (|demo.main $ {} (:ns |namespace-data) (:extra |keep) (:defs $ {} (|main |definition-data))))"
+                  expected-text "|{} (:files $ {} (|demo.main $ {} (:ns $ %{} 'CodeEntry (:doc |) (:code |namespace-data)) (:extra |keep) (:defs $ {} (|main $ %{} 'CodeEntry (:doc |) (:code |definition-data)))))"
+                assert=
+                  types/format-raw-edn $ .unwrap $ types/parse-raw-edn expected-text
+                  parse-and-transform input-text transform-compact
             :tags $ #{} :unit
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.container
           :require (respo-ui.core :as ui)
-            respo.core :refer $ defcomp defeffect <> >> div button textarea span input
+            respo.core :refer $ defcomp defeffect <> >> div button textarea span input event-value
             respo.comp.space :refer $ space-x
             reel.comp.reel :refer $ comp-typed-reel
             app.config :refer $ dev?
@@ -329,13 +343,14 @@
               (app.types/Op action)
                 typed/record-op updater @*reel action (generate-id!)
                   :timestamp $ shared/date-now-snapshot
+            render-app!
             , &unit
           :examples $ []
-          :schema $ quote $ Fn app.types/ResolvedOp (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn app.types/ResolvedOp (-> Unit) (:features :io :js-ffi :state)
         'dispatch-event! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch-event! (op) (dispatch! op)
           :examples $ []
-          :schema $ quote $ Fn app.types/Op (-> Unit) (:features :state)
+          :schema $ quote $ Fn app.types/Op (-> Unit) (:features :io :state)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println |Running_mode: $ if config/dev? |dev |release
@@ -343,17 +358,17 @@
             match
               browser/storage-get $ :storage-key config/site
               (:some raw)
-                match
-                  app.types/decode-store $ try (parse-cirru-edn raw)
-                    fn (err) (hud! |error |Invalid_saved_state)
-                      raise $ str err
-                  (:some stored)
-                    dispatch! $ app.types/Op :hydrate-storage stored
-                  (:none)
-                    do (hud! |error |Invalid_saved_state) (raise |Invalid_saved_state)
+                match (app.types/parse-raw-edn raw)
+                  (:ok parsed)
+                    match (app.types/decode-store parsed)
+                      (:some stored)
+                        dispatch! $ app.types/Op :hydrate-storage stored
+                      (:none)
+                        do (show-hud! |error |Invalid_saved_state) (raise |Invalid_saved_state)
+                  (:err err)
+                    do (show-hud! |error |Invalid_saved_state) (raise err)
               (:none) &unit
             render-app!
-            add-watch! *reel :changes $ fn (reel prev) (render-app!)
             listen-devtools! |k on-control!
             browser/set-before-unload! $ fn (event) (persist-storage!)
             browser/set-interval! persist-storage! 60000
@@ -368,7 +383,7 @@
         'on-control! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-control! (control) (dispatch! control)
           :examples $ []
-          :schema $ quote $ Fn typed/Control (-> Unit) (:features :state)
+          :schema $ quote $ Fn typed/Control (-> Unit) (:features :io :state)
         'persist-storage! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn persist-storage! ()
             browser/storage-set! (:storage-key config/site)
@@ -378,11 +393,11 @@
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
             if (js-nullish? build-errors)
-              do (remove-watch! *reel :changes) (clear-cache!)
-                add-watch! *reel :changes $ fn (reel prev) (render-app!)
+              do (clear-cache!)
                 reset! *reel $ typed/refresh updater @*reel schema/store
-                hud! |ok~ |Ok
-              hud! |error build-errors
+                render-app!
+                show-hud! |ok~ |Ok
+              show-hud-js! |error build-errors
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -393,6 +408,20 @@
               , dispatch-event!
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
+        'show-hud! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn show-hud! (kind message)
+            let
+                hud-fn! $ js-cast hud! $ Fn String String (-> Unit) (:features :io :js-ffi)
+              hud-fn! kind message
+          :examples $ []
+          :schema $ quote $ Fn String String (-> Unit) (:features :io :js-ffi)
+        'show-hud-js! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn show-hud-js! (kind message)
+            let
+                hud-fn! $ js-cast hud! $ Fn String JsObject (-> Unit) (:features :io :js-ffi)
+              hud-fn! kind message
+          :examples $ []
+          :schema $ quote $ Fn String JsObject (-> Unit) (:features :io :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.main
           :require
@@ -420,11 +449,26 @@
           :require $ app.types :refer $ Store
     'app.types $ %{} 'FileEntry
       :defs $ {}
+        'EdnEntry $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct EdnEntry (:key RawEdn) (:val RawEdn)
+          :examples $ []
+          :schema $ quote StructDef
         'Op $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum Op
             :states (List respo.schema/CoordKey) app.types/State
             :hydrate-storage app.types/Store
             :interact
+          :examples $ []
+          :schema $ quote EnumDef
+        'RawEdn $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum RawEdn (:nil) (:bool Bool) (:num Number) (:str String) (:tag String) (:sym String)
+            :list $ List RawEdn
+            :set $ List RawEdn
+            :map $ List EdnEntry
+            :record String $ List EdnEntry
+            :tuple $ List RawEdn
+            :enum String String $ List RawEdn
+            :quote CirruNode
           :examples $ []
           :schema $ quote EnumDef
         'ResolvedOp $ %{} 'CodeEntry (:doc |)
@@ -436,79 +480,273 @@
           :examples $ []
           :schema $ quote StructDef
         'State $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct State (:content String) (:next-data Dynamic)
+          :code $ quote $ defstruct State (:content String)
+            :next-data $ Option String
           :examples $ []
           :schema $ quote StructDef
         'Store $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct Store
-            :states $ Map Dynamic Dynamic
-            :interacted? Bool
+          :code $ quote $ defstruct Store (:states respo.schema/States) (:interacted? Bool)
           :examples $ []
           :schema $ quote StructDef
+        'decode-edn-list $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-edn-list (items)
+            let
+                init $ Result :ok $ []
+              foldl items init $ fn (acc item)
+                match acc
+                  (:err msg) (Result :err msg)
+                  (:ok out)
+                    if (edn-comment? item) (Result :ok out)
+                      match (decode-edn-node item)
+                        (:err msg) (Result :err msg)
+                        (:ok v)
+                          Result :ok $ .append out v
+          :examples $ []
+          :schema $ quote $ Fn (List CirruNode)
+            -> $ Result (List RawEdn) String
+        'decode-edn-node $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-edn-node (node)
+            match node
+              (String leaf)
+                cond
+                    = leaf |nil
+                    Result :ok $ RawEdn :nil
+                  (= leaf |true)
+                    Result :ok $ RawEdn :bool true
+                  (= leaf |false)
+                    Result :ok $ RawEdn :bool false
+                  (.starts-with? leaf ||)
+                    Result :ok $ RawEdn :str $ .slice leaf 1
+                  (.starts-with? leaf |:)
+                    Result :ok $ RawEdn :tag $ .slice leaf 1
+                  (.starts-with? leaf |')
+                    Result :ok $ RawEdn :sym $ .slice leaf 1
+                  true $ match (parse-float leaf)
+                    (:ok n)
+                      Result :ok $ RawEdn :num n
+                    (:err _)
+                      Result :err $ str "|Unknown Cirru EDN token: " leaf
+              (List xs)
+                match (.first xs)
+                  (:none) (Result :err "|Empty Cirru EDN list")
+                  (:some head)
+                    match head
+                      (List _) (Result :err "|Expected operator leaf in Cirru EDN")
+                      (String op)
+                        cond
+                            = op |do
+                            let
+                                body $ .filter (.slice xs 1)
+                                  fn (item)
+                                    not $ edn-comment? item
+                              if
+                                = (.len body) 1
+                                decode-edn-node $ .unwrap $ .get body 0
+                                Result :err "|do expects 1 expression"
+                          (= op |quote)
+                            if
+                              = (.len xs) 2
+                              Result :ok $ RawEdn :quote $ .unwrap (.get xs 1)
+                              Result :err "|quote expects 1 argument"
+                          (= op |[])
+                            match
+                              decode-edn-list $ .slice xs 1
+                              (:ok out)
+                                Result :ok $ RawEdn :list out
+                              (:err msg) (Result :err msg)
+                          (= op |#{})
+                            match
+                              decode-edn-list $ .slice xs 1
+                              (:ok out)
+                                Result :ok $ RawEdn :set out
+                              (:err msg) (Result :err msg)
+                          (= op |{})
+                            match
+                              decode-edn-pairs $ .slice xs 1
+                              (:ok out)
+                                Result :ok $ RawEdn :map out
+                              (:err msg) (Result :err msg)
+                          (= op |%{})
+                            if
+                              >= (.len xs) 2
+                              match
+                                edn-name-text $ .unwrap $ .get xs 1
+                                (:err msg) (Result :err msg)
+                                (:ok rec-name)
+                                  match
+                                    decode-edn-pairs $ .slice xs 2
+                                    (:ok out)
+                                      Result :ok $ RawEdn :record rec-name out
+                                    (:err msg) (Result :err msg)
+                              Result :err "|%{} expects record name"
+                          (= op |::)
+                            match
+                              decode-edn-list $ .slice xs 1
+                              (:ok out)
+                                Result :ok $ RawEdn :tuple out
+                              (:err msg) (Result :err msg)
+                          (= op |%::)
+                            if
+                              >= (.len xs) 3
+                              match
+                                edn-name-text $ .unwrap $ .get xs 1
+                                (:err msg) (Result :err msg)
+                                (:ok enum-name)
+                                  match
+                                    edn-name-text $ .unwrap $ .get xs 2
+                                    (:err msg) (Result :err msg)
+                                    (:ok tag-name)
+                                      match
+                                        decode-edn-list $ .slice xs 3
+                                        (:ok out)
+                                          Result :ok $ RawEdn :enum enum-name tag-name out
+                                        (:err msg) (Result :err msg)
+                              Result :err "|%:: expects enum name and variant"
+                          (= op |buf)
+                            Result :ok $ RawEdn :list $ []
+                          true $ Result :err $ str "|Unknown Cirru EDN operator: " op
+          :examples $ []
+          :schema $ quote $ Fn CirruNode
+            -> $ Result RawEdn String
+        'decode-edn-pairs $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-edn-pairs (items)
+            let
+                init $ Result :ok $ []
+              foldl items init $ fn (acc item)
+                match acc
+                  (:err msg) (Result :err msg)
+                  (:ok out)
+                    if (edn-comment? item) (Result :ok out)
+                      match item
+                        (String _) (Result :err "|Expected map entry pair")
+                        (List pair)
+                          if
+                            = (.len pair) 2
+                            match
+                              decode-edn-node $ .unwrap $ .get pair 0
+                              (:err msg) (Result :err msg)
+                              (:ok k)
+                                match
+                                  decode-edn-node $ .unwrap $ .get pair 1
+                                  (:err msg) (Result :err msg)
+                                  (:ok v)
+                                    Result :ok $ .append out $ EdnEntry :key k :val v
+                            Result :err "|Expected 2-element map entry pair"
+          :examples $ []
+          :schema $ quote $ Fn (List CirruNode)
+            -> $ Result (List EdnEntry) String
         'decode-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-state (value)
-            if (struct? value)
-              match
-                try-decode-map-as (&struct:to-map value) State
-                (:ok checked) (Some checked)
-                (:err _) None
-              , None
+            let
+                entries? $ match value
+                  (:map entries) (Some entries)
+                  (:record name entries)
+                    if (= name |State) (Some entries) None
+                  _ None
+              match entries?
+                (:none) None
+                (:some entries)
+                  match
+                    entries-get entries $ RawEdn :tag |content
+                    (:some content-raw)
+                      match content-raw
+                        (:str content)
+                          match
+                            entries-get entries $ RawEdn :tag |next-data
+                            (:none)
+                              Some $ State :content content :next-data None
+                            (:some next-raw)
+                              match next-raw
+                                (:nil)
+                                  Some $ State :content content :next-data None
+                                (:str text)
+                                  Some $ State :content content :next-data $ Some text
+                                (:enum enum-name tag-name items)
+                                  if (= enum-name |Option)
+                                    cond
+                                        and (= tag-name |none)
+                                          = (.len items) 0
+                                        Some $ State :content content :next-data None
+                                      (and (= tag-name |some) (= (.len items) 1))
+                                        match
+                                          .unwrap $ .get items 0
+                                          (:str text)
+                                            Some $ State :content content :next-data $ Some text
+                                          _ None
+                                      true None
+                                    , None
+                                _ None
+                        _ None
+                    (:none) None
           :examples $ []
-          :schema $ quote $ Fn Input
+          :schema $ quote $ Fn RawEdn
             -> $ Option State
-            :generics Input
-            :open :decode
         'decode-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-store (data)
-            if
-              or (map? data) (struct? data)
-              match (get data :states)
-                (:some states)
-                  if (map? states)
-                    let
-                        cursor-valid? $ match (get states :cursor)
-                          (:some cursor)
-                            match
-                              try-decode-map-as cursor $ List respo.schema/CoordKey
-                              (:ok _) true
-                              (:err _) false
-                          (:none) true
-                        next-states $ match (get states :data)
-                          (:some state)
-                            match (decode-state state)
-                              (:some checked)
-                                Some $ assoc states :data checked
-                              (:none) None
-                          (:none) (Some states)
-                      if cursor-valid?
-                        match next-states
-                          (:some checked-states)
-                            Some $ Store :states
-                              decode-map-as checked-states $ Map Dynamic Dynamic
-                              , :interacted? false
-                          (:none) None
-                        , None
-                    , None
+            let
+                entries? $ match data
+                  (:map entries) (Some entries)
+                  (:record name entries)
+                    if (= name |Store) (Some entries) None
+                  _ None
+              match entries?
                 (:none) None
-              , None
+                (:some entries)
+                  match
+                    entries-get entries $ RawEdn :tag |states
+                    (:none) None
+                    (:some states-raw)
+                      match states-raw
+                        (:map state-entries)
+                          let
+                              cursor-valid? $ match
+                                entries-get state-entries $ RawEdn :tag |cursor
+                                (:none) true
+                                (:some cursor-raw)
+                                  match cursor-raw
+                                    (:list items)
+                                      foldl items true $ fn (ok item)
+                                        if ok
+                                          match item
+                                            (:tag _) true
+                                            (:str _) true
+                                            (:num _) true
+                                            _ false
+                                          , false
+                                    _ false
+                              data-valid? $ match
+                                entries-get state-entries $ RawEdn :tag |data
+                                (:none) true
+                                (:some data-raw)
+                                  .some? $ decode-state data-raw
+                            if (and cursor-valid? data-valid?)
+                              match (raw-edn->state-value states-raw)
+                                (:some sv)
+                                  match sv
+                                    (Map checked-states)
+                                      Some $ Store :states checked-states :interacted? false
+                                    _ None
+                                (:none) None
+                              , None
+                        _ None
           :examples $ []
-          :schema $ quote $ Fn Input
+          :schema $ quote $ Fn RawEdn
             -> $ Option Store
-            :generics Input
-            :open :decode
           :tests $ []
             %{} 'TestEntry (:name |serialized-state-roundtrip)
               :code $ quote $ let
-                  raw $ parse-cirru-edn $ format-cirru-edn
-                    {} $ :states $ {}
-                      :cursor $ []
-                      :data $ State :content "|0321合成🐈" :next-data nil
-                      :extra |keep
+                  raw $ .unwrap $ parse-raw-edn
+                    format-cirru-edn $ {} $ :states
+                      {}
+                        :cursor $ []
+                        :data $ State :content "|0321合成🐈" :next-data None
+                        :extra |keep
                 match (decode-store raw)
                   (:some restored)
                     do
-                      assert= (State :content "|0321合成🐈" :next-data nil)
-                        .unwrap $ get (:states restored) :data
+                      assert=
+                        Some $ State :content "|0321合成🐈" :next-data None
+                        state-from-value $ .unwrap $ get (:states restored) :data
                       assert= ([])
                         .unwrap $ get (:states restored) :cursor
                       assert= |keep $ .unwrap $ get (:states restored) :extra
@@ -516,13 +754,251 @@
               :tags $ #{} :unit
             %{} 'TestEntry (:name |typed-inputs)
               :code $ quote $ let
-                  state $ State :content |test :next-data nil
-                  states $ {} $ :data state
-                assert= (Some state) (decode-state state)
+                  state-raw $ RawEdn :record |State $ []
+                    EdnEntry :key (RawEdn :tag |content) :val $ RawEdn :str |test
+                    EdnEntry :key (RawEdn :tag |next-data) :val $ RawEdn :nil
+                  store-raw $ RawEdn :map $ []
+                    EdnEntry :key (RawEdn :tag |states) :val $ RawEdn :map $ []
+                      EdnEntry :key (RawEdn :tag |data) :val state-raw
+                  expected-state $ State :content |test :next-data None
+                  expected-states $ {} $ :data (state->value expected-state)
+                assert= (Some expected-state) (decode-state state-raw)
                 assert=
-                  Some $ Store :states states :interacted? false
-                  decode-store $ {} $ :states states
+                  Some $ Store :states expected-states :interacted? false
+                  decode-store store-raw
               :tags $ #{} :unit
+        'edn-comment? $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn edn-comment? (node)
+            match node
+              (String _) false
+              (List xs)
+                match (.first xs)
+                  (:some head)
+                    match head
+                      (String s) (= s |;)
+                      (List _) false
+                  (:none) false
+          :examples $ []
+          :schema $ quote $ Fn CirruNode (-> Bool)
+        'edn-name-text $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn edn-name-text (node)
+            match node
+              (String s)
+                cond
+                    .starts-with? s |'
+                    Result :ok $ .slice s 1
+                  (.starts-with? s |:)
+                    Result :ok $ .slice s 1
+                  (.starts-with? s ||)
+                    Result :ok $ .slice s 1
+                  true $ Result :ok s
+              (List _) (Result :err "|Expected name leaf")
+          :examples $ []
+          :schema $ quote $ Fn CirruNode
+            -> $ Result String String
+        'entries-assoc $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn entries-assoc (entries target-key value)
+            let
+                found? $ .some? $ entries-get entries target-key
+                updated $ map entries $ fn (entry)
+                  if
+                    = (:key entry) target-key
+                    EdnEntry :key target-key :val value
+                    , entry
+              if found? updated $ .append entries $ EdnEntry :key target-key :val value
+          :examples $ []
+          :schema $ quote $ Fn (List EdnEntry) RawEdn RawEdn
+            -> $ List EdnEntry
+        'entries-dissoc $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn entries-dissoc (entries target-key)
+            .filter entries $ fn (entry)
+              not= (:key entry) target-key
+          :examples $ []
+          :schema $ quote $ Fn (List EdnEntry) RawEdn
+            -> $ List EdnEntry
+        'entries-get $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn entries-get (entries target-key)
+            let
+                init None
+              foldl entries init $ fn (acc entry)
+                if
+                  = (:key entry) target-key
+                  Some $ :val entry
+                  , acc
+          :examples $ []
+          :schema $ quote $ Fn (List EdnEntry) RawEdn
+            -> $ Option RawEdn
+        'format-raw-edn $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn format-raw-edn (value)
+            format-cirru
+              [] $ raw-edn->cirru value
+              , true
+          :examples $ []
+          :schema $ quote $ Fn RawEdn (-> String)
+        'parse-raw-edn $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn parse-raw-edn (text)
+            match (try-parse-cirru-list text)
+              (:err msg) (Result :err msg)
+              (:ok nodes)
+                let
+                    forms $ .filter nodes $ fn (node)
+                      not $ edn-comment? node
+                  if
+                    = (.len forms) 1
+                    decode-edn-node $ .unwrap $ .get forms 0
+                    Result :err "|Expected single Cirru EDN expression"
+          :examples $ []
+          :schema $ quote $ Fn String
+            -> $ Result RawEdn String
+        'raw-edn->cirru $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn raw-edn->cirru (value)
+            match value
+              (:nil) |nil
+              (:bool b) (if b |true |false)
+              (:num n) (str n)
+              (:str s) (str || s)
+              (:tag s) (str |: s)
+              (:sym s) (str |' s)
+              (:list items)
+                .prepend (map items raw-edn->cirru) |[]
+              (:set items)
+                .prepend (map items raw-edn->cirru) |#{}
+              (:map entries)
+                .prepend
+                  map entries $ fn (entry)
+                    assert-type
+                      []
+                        raw-edn->cirru $ :key entry
+                        raw-edn->cirru $ :val entry
+                      , CirruNode
+                  , |{}
+              (:record name entries)
+                .prepend
+                  .prepend
+                    map entries $ fn (entry)
+                      assert-type
+                        []
+                          raw-edn->cirru $ :key entry
+                          raw-edn->cirru $ :val entry
+                        , CirruNode
+                    str |' name
+                  , |%{}
+              (:tuple items)
+                .prepend (map items raw-edn->cirru) |::
+              (:enum enum-name tag-name items)
+                .prepend
+                  .prepend
+                    .prepend (map items raw-edn->cirru) (str |' tag-name)
+                    str |' enum-name
+                  , |%::
+              (:quote node) ([] |quote node)
+          :examples $ []
+          :schema $ quote $ Fn RawEdn (-> CirruNode)
+        'raw-edn->state-value $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn raw-edn->state-value (value)
+            match value
+              (:nil) (Some None)
+              (:bool b) (Some b)
+              (:num n) (Some n)
+              (:str s) (Some s)
+              (:tag s)
+                Some $ to-tag s
+              (:sym s)
+                Some $ turn-symbol s
+              (:list items)
+                let
+                    init $ Some $ []
+                  foldl items init $ fn (acc item)
+                    match acc
+                      (:none) None
+                      (:some out)
+                        match (raw-edn->state-value item)
+                          (:some converted)
+                            Some $ .append out converted
+                          (:none) None
+              (:set items)
+                let
+                    init $ Some $ #{}
+                  foldl items init $ fn (acc item)
+                    match acc
+                      (:none) None
+                      (:some out)
+                        match (raw-edn->state-value item)
+                          (:some converted)
+                            Some $ include out converted
+                          (:none) None
+              (:map entries)
+                let
+                    init $ Some $ {}
+                  foldl entries init $ fn (acc entry)
+                    match acc
+                      (:none) None
+                      (:some out)
+                        match
+                          raw-edn->state-value $ :key entry
+                          (:none) None
+                          (:some k)
+                            match
+                              raw-edn->state-value $ :val entry
+                              (:none) None
+                              (:some v)
+                                Some $ assoc out k v
+              (:record name entries)
+                if (= name |State)
+                  match (decode-state value)
+                    (:some st)
+                      Some $ state->value st
+                    (:none) None
+                  , None
+              (:enum enum-name tag-name items)
+                if (= enum-name |Option)
+                  cond
+                      and (= tag-name |none)
+                        = (.len items) 0
+                      Some None
+                    (and (= tag-name |some) (= (.len items) 1))
+                      match
+                        raw-edn->state-value $ .unwrap $ .get items 0
+                        (:some inner)
+                          Some $ Some inner
+                        (:none) None
+                    true None
+                  , None
+              _ None
+          :examples $ []
+          :schema $ quote $ Fn RawEdn
+            -> $ Option respo.schema/StateValue
+        'state->value $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn state->value (s)
+            let
+                base $ {} $ :content (:content s)
+              match (:next-data s)
+                (:some text) (assoc base :next-data text)
+                (:none) base
+          :examples $ []
+          :schema $ quote $ Fn State (-> respo.schema/States)
+        'state-from-value $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn state-from-value (value)
+            match value
+              (Map m)
+                match (get m :content)
+                  (:some content-v)
+                    match content-v
+                      (String content)
+                        let
+                            next-data $ match (get m :next-data)
+                              (:some next-v)
+                                match next-v
+                                  (String text) (Some text)
+                                  _ None
+                              (:none) None
+                          Some $ State :content content :next-data next-data
+                      _ None
+                  (:none) None
+              _ None
+          :examples $ []
+          :schema $ quote $ Fn respo.schema/StateValue
+            -> $ Option State
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.types
     'app.updater $ %{} 'FileEntry
@@ -531,9 +1007,11 @@
           :code $ quote $ defn updater (store op op-id op-time)
             match op
               (:states cursor s)
-                assoc store :states $ decode-map-as
-                  update-state-tree (:states store) cursor s
-                  Map Dynamic Dynamic
+                let
+                    next-tree $ update-state-tree (:states store) cursor $ app.types/state->value s
+                  assoc store :states $ match next-tree
+                    (Map checked) checked
+                    _ $ raise "|Expected map state tree"
               (:hydrate-storage data) data
               (:interact) (assoc store :interacted? true)
           :examples $ []
