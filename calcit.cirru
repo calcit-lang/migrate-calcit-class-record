@@ -3,20 +3,18 @@
   :about "|Machine-generated snapshot. Do not edit directly — changes will be overwritten. Use `calcit query` to inspect and `calcit edit`/`calcit tree` to modify. Run `calcit docs agents --contract` before mutations; use `--full` for first orientation or changed contract digest. Manual edits must follow format and schema conventions, then run `calcit edit format`."
   :package |app
   :entries $ {} $ :default
-    {} (:description |) (:init-fn 'app.main/main!) (:mode :js) (:reload-fn 'app.main/reload!) (:target :browser)
-      :feature-policy $ {}
+    {} (:init-fn 'app.main/main!) (:reload-fn 'app.main/reload!) (:target :browser)
       :modules $ [] |respo.calcit/ |respo-ui.calcit/ |reel.calcit/
       :type-slots $ {} $ :dispatch-op 'app.types/Op
   :files $ {}
     'app.comp.container $ %{} 'FileEntry
       :defs $ {}
-        'as-map $ %{} 'CodeEntry (:doc |)
+        'as-map $ %{} 'CodeEntry
           :code $ quote $ defn as-map (data)
             match data
               (:map entries) entries
               (:record _ entries) entries
               _ $ raise |Expected_map
-          :examples $ []
           :schema $ quote $ Fn types/RawEdn
             -> $ List types/EdnEntry
           :tests $ []
@@ -30,7 +28,7 @@
             %{} 'TestEntry (:expect-trap |Expected_map) (:name |rejects-non-map)
               :code $ quote $ as-map (types/RawEdn :bool false)
               :tags $ #{} :unit
-        'comp-container $ %{} 'CodeEntry (:doc |)
+        'comp-container $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-container (reel on-control)
             let
                 store $ :store reel
@@ -110,18 +108,16 @@
                 if dev?
                   Some $ comp-typed-reel (>> states :reel) reel ({}) on-control
                   , None
-          :examples $ []
           :schema $ quote $ Fn (reel.typed/State types/Op types/Store)
             Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
             :features :io :state
-        'comp-copy $ %{} 'CodeEntry (:doc |)
+        'comp-copy $ %{} 'CodeEntry
           :code $ quote $ defcomp comp-copy (text)
             [] (effect-copy text)
               span $ {}
-          :examples $ []
-          :schema $ quote $ Fn (Option String) (-> respo.schema/Component) (:features :io)
-        'effect-copy $ %{} 'CodeEntry (:doc |)
+          :schema $ quote $ Fn (Option String) (-> respo.schema/Component) (:features :io :state)
+        'effect-copy $ %{} 'CodeEntry
           :code $ quote $ defeffect effect-copy (raw-content) (action el at?)
             let
                 content $ decode-map-as raw-content $ Option String
@@ -134,9 +130,8 @@
                       println |Copied! $ .len text
                   (:none) &unit
               , &unit
-          :examples $ []
           :schema $ quote $ Fn (Option String) (-> respo.schema/Effect) (:features :io :js-ffi)
-        'extract-cursor $ %{} 'CodeEntry (:doc |)
+        'extract-cursor $ %{} 'CodeEntry
           :code $ quote $ defn extract-cursor (states)
             match (get states :cursor)
               (:some value)
@@ -152,28 +147,25 @@
                           _ acc
                   _ $ []
               (:none) ([])
-          :examples $ []
           :schema $ quote $ Fn respo.schema/States
             -> $ List respo.schema/CoordKey
-        'map-field $ %{} 'CodeEntry (:doc |)
+        'map-field $ %{} 'CodeEntry
           :code $ quote $ defn map-field (entries key)
             match (types/entries-get entries key)
               (:some value) (as-map value)
               (:none) (raise |Expected_map)
-          :examples $ []
           :schema $ quote $ Fn (List types/EdnEntry) types/RawEdn
             -> $ List types/EdnEntry
-        'parse-and-transform $ %{} 'CodeEntry (:doc |)
+        'parse-and-transform $ %{} 'CodeEntry
           :code $ quote $ defn parse-and-transform (text transform)
             match (types/parse-raw-edn text)
               (:ok parsed)
                 types/format-raw-edn $ transform parsed
               (:err msg) (raise msg)
-          :examples $ []
           :schema $ quote $ Fn String
             Fn types/RawEdn $ -> types/RawEdn
             -> String
-        'transform-code $ %{} 'CodeEntry (:doc |)
+        'transform-code $ %{} 'CodeEntry
           :code $ quote $ defn transform-code (expr)
             let
                 source $ as-map expr
@@ -205,9 +197,8 @@
                   types/EdnEntry :key (types/RawEdn :tag |by) :val by-val
                   types/EdnEntry :key (types/RawEdn :tag |at) :val at-val
                   types/EdnEntry :key (types/RawEdn :tag |text) :val text-val
-          :examples $ []
           :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
-        'transform-compact $ %{} 'CodeEntry (:doc |)
+        'transform-compact $ %{} 'CodeEntry
           :code $ quote $ defn transform-compact (data)
             let
                 root $ as-map data
@@ -230,9 +221,8 @@
                       with-defs $ types/entries-assoc with-ns (types/RawEdn :tag |defs) (types/RawEdn :map next-defs)
                     types/EdnEntry :key (:key file-entry) :val $ types/RawEdn :map with-defs
               types/RawEdn :map $ types/entries-assoc root (types/RawEdn :tag |files) (types/RawEdn :map next-files)
-          :examples $ []
           :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
-        'transform-file-entry $ %{} 'CodeEntry (:doc |)
+        'transform-file-entry $ %{} 'CodeEntry
           :code $ quote $ defn transform-file-entry (snapshot)
             let
                 root $ as-map snapshot
@@ -250,9 +240,8 @@
                       types/EdnEntry :key (types/RawEdn :tag |ns) :val ns-val
                       types/EdnEntry :key (types/RawEdn :tag |defs) :val defs-val
               types/RawEdn :map $ types/entries-assoc root (types/RawEdn :tag |files) (types/RawEdn :map next-files)
-          :examples $ []
           :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
-        'transform-snapshot $ %{} 'CodeEntry (:doc |)
+        'transform-snapshot $ %{} 'CodeEntry
           :code $ quote $ defn transform-snapshot (snapshot)
             let
                 root $ as-map snapshot
@@ -282,7 +271,6 @@
                 with-pkg $ types/entries-assoc without-ir (types/RawEdn :tag |package) pkg-val
                 with-files $ types/entries-assoc with-pkg (types/RawEdn :tag |files) (types/RawEdn :map next-files)
               types/RawEdn :map with-files
-          :examples $ []
           :schema $ quote $ Fn types/RawEdn (-> types/RawEdn)
           :tests $ [] $ %{} 'TestEntry (:name |preserves-three-legacy-formats)
             :code $ quote $ do
@@ -305,17 +293,16 @@
                   types/format-raw-edn $ .unwrap $ types/parse-raw-edn expected-text
                   parse-and-transform input-text transform-compact
             :tags $ #{} :unit
-      :ns $ %{} 'NsEntry (:doc |)
-        :code $ quote $ ns app.comp.container
-          :require (respo-ui.core :as ui)
-            respo.core :refer $ defcomp defeffect <> >> div button textarea span input event-value
-            respo.comp.space :refer $ space-x
-            reel.comp.reel :refer $ comp-typed-reel
-            app.config :refer $ dev?
-            respo-ui.css :as css
-            |copy-text-to-clipboard :default copy!
-            reel.schema :as reel-schema
-            app.types :as types
+      :ns $ %{} 'NsEntry $ :code
+        quote $ ns app.comp.container $ :require (respo-ui.core :as ui)
+          respo.core :refer $ defcomp defeffect <> >> div button textarea span input event-value
+          respo.comp.space :refer $ space-x
+          reel.comp.reel :refer $ comp-typed-reel
+          app.config :refer $ dev?
+          respo-ui.css :as css
+          |copy-text-to-clipboard :default copy!
+          reel.schema :as reel-schema
+          app.types :as types
     'app.config $ %{} 'FileEntry
       :defs $ {}
         'dev? $ %{} 'CodeEntry (:doc |)
