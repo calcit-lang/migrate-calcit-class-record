@@ -40,7 +40,7 @@ jobs:
         with:
           tools: calcit,caps
           deps-file: deps.cirru
-          caps-version: "0.1.2"
+          caps-version: "0.3.1"
 
       - name: Resolve immutable dependencies
         run: |
